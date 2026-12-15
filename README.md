@@ -8,9 +8,9 @@ Designed around a simple principle: **build once, promote the same immutable ima
 
 ## Reusable Helm charts for your platform
 
-Want to adopt this architecture in your own engineering platform? Explore the [Helm Charts for All Resources](./helm-charts/) directory, where reusable Kubernetes deployment templates are being developed for GitOps, progressive delivery, autoscaling, health checks and automated recovery integration. The goal is to let teams configure their own container images and environment-specific values rather than recreate deployment manifests for every service.
+Want to adopt this architecture in your own engineering platform? Explore the [Helm Charts for All Resources](./helm-charts/) directory, which contains starter Kubernetes deployment and GitOps bootstrap templates for progressive delivery, autoscaling, health checks and recovery integration. The goal is to let teams configure their own container images and environment-specific values rather than recreate deployment manifests for every service.
 
-**Status:** The Helm chart collection is being developed; the reference architecture above can be adapted independently.
+**Portfolio implementation:** [Application chart](./helm-charts/application/), [GitOps bootstrap chart](./helm-charts/gitops-bootstrap/), [environment values](./gitops/environments/), and [Prometheus and Grafana installation](./helm-charts/observability/) provide a budget-friendly starting point. GHCR is planned for application images. The commercial enterprise toolchain below remains a reference. Charts require validation in a Kubernetes cluster; the complete release automation is not yet implemented.
 
 ## Technology stack
 

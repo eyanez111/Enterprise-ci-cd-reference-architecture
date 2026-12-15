@@ -1,0 +1,7 @@
+# Pipeline promotion updates image.digest after the demo image is built.
+image:
+  repository: nginx
+  tag: "1.28-alpine"
+  digest: ""
+deployment:
+  strategy: rolling

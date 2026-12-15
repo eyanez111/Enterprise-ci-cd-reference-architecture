@@ -1,0 +1,5 @@
+apiVersion: v2
+name: gitops-bootstrap
+description: Argo CD projects and applications for environment promotion
+type: application
+version: 0.1.0

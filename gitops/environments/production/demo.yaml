@@ -1,0 +1,31 @@
+# Demo only: replace with the approved GHCR image digest at step 27.
+image:
+  repository: nginx
+  tag: "1.28-alpine"
+  digest: ""
+deployment:
+  strategy: canary
+  canary:
+    istio:
+      enabled: true
+      hosts: ["demo.example.test"]
+      gateways: ["mesh"]
+    analysis:
+      enabled: true
+    steps:
+      - setWeight: 10
+      - pause: {duration: 2m}
+      - analysis:
+          templates: [{templateName: production-demo-canary-health}]
+      - setWeight: 25
+      - pause: {duration: 2m}
+      - analysis:
+          templates: [{templateName: production-demo-canary-health}]
+      - setWeight: 50
+      - pause: {duration: 2m}
+      - analysis:
+          templates: [{templateName: production-demo-canary-health}]
+      - setWeight: 100
+      - pause: {duration: 10m}
+      - analysis:
+          templates: [{templateName: production-demo-canary-health}]

@@ -1,0 +1,19 @@
+{{- $root := . -}}
+{{- $names := list .Release.Name -}}
+{{- if eq .Values.deployment.strategy "canary" -}}
+{{- $names = list (printf "%s-stable" .Release.Name) (printf "%s-canary" .Release.Name) -}}
+{{- end -}}
+{{- range $names }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ . }}
+spec:
+  selector:
+    {{- include "application.selector" $root | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $root.Values.service.port }}
+      targetPort: http
+{{- end }}

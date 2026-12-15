@@ -1,0 +1,30 @@
+{{- if and (eq .Values.deployment.strategy "canary") .Values.deployment.canary.analysis.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Release.Name }}-canary-health
+spec:
+  metrics:
+    - name: canary-request-volume
+      interval: {{ .Values.deployment.canary.analysis.interval }}
+      count: {{ .Values.deployment.canary.analysis.count }}
+      failureLimit: 0
+      successCondition: "len(result) == 1 && result[0] >= {{ .Values.deployment.canary.analysis.minRequests }}"
+      provider:
+        prometheus:
+          address: {{ .Values.deployment.canary.analysis.address | quote }}
+          query: |
+            sum(increase(istio_requests_total{reporter="destination",destination_service_name="{{ .Release.Name }}-canary",destination_service_namespace="{{ .Release.Namespace }}"}[2m])) or vector(0)
+    - name: canary-success-rate
+      interval: {{ .Values.deployment.canary.analysis.interval }}
+      count: {{ .Values.deployment.canary.analysis.count }}
+      failureLimit: 0
+      successCondition: "len(result) == 1 && result[0] >= {{ .Values.deployment.canary.analysis.minSuccessRate }}"
+      provider:
+        prometheus:
+          address: {{ .Values.deployment.canary.analysis.address | quote }}
+          query: |
+            (sum(rate(istio_requests_total{reporter="destination",destination_service_name="{{ .Release.Name }}-canary",destination_service_namespace="{{ .Release.Namespace }}",response_code!~"5.."}[2m])) or vector(0))
+            /
+            clamp_min((sum(rate(istio_requests_total{reporter="destination",destination_service_name="{{ .Release.Name }}-canary",destination_service_namespace="{{ .Release.Namespace }}"}[2m])) or vector(0)), 0.000001)
+{{- end }}

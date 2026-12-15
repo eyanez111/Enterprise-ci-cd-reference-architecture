@@ -1,0 +1,23 @@
+repoURL: https://github.com/eyanez111/Enterprise-ci-cd-reference-architecture.git
+targetRevision: main
+chartPath: helm-charts/application
+environments:
+  sandbox:
+    enabled: true
+    server: https://kubernetes.default.svc
+    namespace: sandbox
+  staging:
+    enabled: true
+    server: https://kubernetes.default.svc
+    namespace: staging
+  production:
+    enabled: true
+    server: https://kubernetes.default.svc
+    namespace: production
+services:
+  - name: demo
+    valuesFile: demo.yaml
+sync:
+  automated: true
+  prune: false
+  selfHeal: true

@@ -1,0 +1,35 @@
+{{- range $env, $cfg := .Values.environments }}
+{{- if $cfg.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ $.Release.Name }}-{{ $env }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  description: {{ printf "Portfolio %s workloads" $env | quote }}
+  sourceRepos:
+    - {{ $.Values.repoURL | quote }}
+  destinations:
+    - server: {{ $cfg.server | quote }}
+      namespace: {{ $cfg.namespace | quote }}
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: Service
+    - group: apps
+      kind: Deployment
+    - group: argoproj.io
+      kind: Rollout
+    - group: argoproj.io
+      kind: AnalysisTemplate
+    - group: networking.istio.io
+      kind: VirtualService
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: networking.k8s.io
+      kind: Ingress
+{{- end }}
+{{- end }}

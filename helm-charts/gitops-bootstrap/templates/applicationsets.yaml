@@ -1,0 +1,53 @@
+{{- range $env, $cfg := .Values.environments }}
+{{- if $cfg.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: {{ $.Release.Name }}-{{ $env }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          {{- range $.Values.services }}
+          - name: {{ printf "%s-%s" $env .name | quote }}
+            valuesFile: {{ printf "../../gitops/environments/%s/%s" $env .valuesFile | quote }}
+          {{- end }}
+  template:
+    metadata:
+      name: {{ "{{.name}}" | quote }}
+    spec:
+      project: {{ $.Release.Name }}-{{ $env }}
+      source:
+        repoURL: {{ $.Values.repoURL | quote }}
+        targetRevision: {{ $.Values.targetRevision | quote }}
+        path: {{ $.Values.chartPath | quote }}
+        helm:
+          valueFiles:
+            - {{ "{{.valuesFile}}" | quote }}
+      destination:
+        server: {{ $cfg.server | quote }}
+        namespace: {{ $cfg.namespace | quote }}
+      ignoreDifferences:
+        - group: ""
+          kind: Service
+          jsonPointers:
+            - /spec/selector/rollouts-pod-template-hash
+        - group: networking.istio.io
+          kind: VirtualService
+          jqPathExpressions:
+            - '.spec.http[] | select(.name == "primary") | .route[].weight'
+      syncPolicy:
+        {{- if $.Values.sync.automated }}
+        automated:
+          prune: {{ $.Values.sync.prune }}
+          selfHeal: {{ $.Values.sync.selfHeal }}
+        {{- end }}
+        syncOptions:
+          - CreateNamespace=true
+          - RespectIgnoreDifferences=true
+{{- end }}
+{{- end }}

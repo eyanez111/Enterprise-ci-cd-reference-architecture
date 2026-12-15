@@ -1,0 +1,42 @@
+{{- $canary := eq .Values.deployment.strategy "canary" -}}
+{{- if not (has .Values.deployment.strategy (list "rolling" "canary")) -}}
+{{- fail "deployment.strategy must be rolling or canary" -}}
+{{- end -}}
+{{- if and $canary .Values.deployment.canary.analysis.enabled (not .Values.deployment.canary.istio.enabled) -}}
+{{- fail "The included Istio metrics analysis requires Istio traffic routing" -}}
+{{- end }}
+apiVersion: {{ if $canary }}argoproj.io/v1alpha1{{ else }}apps/v1{{ end }}
+kind: {{ if $canary }}Rollout{{ else }}Deployment{{ end }}
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "application.selector" . | nindent 6 }}
+  template:
+    {{- include "application.podTemplate" . | nindent 4 }}
+  strategy:
+    {{- if $canary }}
+    canary:
+      stableService: {{ .Release.Name }}-stable
+      canaryService: {{ .Release.Name }}-canary
+      scaleDownDelaySeconds: {{ .Values.deployment.canary.scaleDownDelaySeconds }}
+      {{- if .Values.deployment.canary.istio.enabled }}
+      trafficRouting:
+        istio:
+          virtualService:
+            name: {{ .Release.Name }}
+            routes: [primary]
+      {{- end }}
+      steps:
+        {{- toYaml .Values.deployment.canary.steps | nindent 8 }}
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    {{- end }}

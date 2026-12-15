@@ -1,0 +1,51 @@
+image:
+  repository: nginx
+  tag: "1.28-alpine"
+  digest: ""
+  pullPolicy: IfNotPresent
+replicaCount: 2
+containerPort: 80
+service:
+  port: 80
+probes:
+  path: /
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+deployment:
+  strategy: rolling
+  canary:
+    scaleDownDelaySeconds: 1200
+    istio:
+      enabled: false
+      hosts: []
+      gateways: ["mesh"]
+    analysis:
+      enabled: false
+      address: http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+      minRequests: 10
+      minSuccessRate: 0.99
+      interval: 30s
+      count: 3
+    steps:
+      - setWeight: 10
+      - pause: {duration: 2m}
+      - setWeight: 25
+      - pause: {duration: 2m}
+      - setWeight: 50
+      - pause: {duration: 2m}
+      - setWeight: 100
+      - pause: {duration: 10m}
+ingress:
+  enabled: false
+  className: ""
+  host: demo.example.test
