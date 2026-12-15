@@ -6,6 +6,12 @@ A technology-agnostic architectural pattern, illustrated with a practical AWS an
 
 Designed around a simple principle: **build once, promote the same immutable image, validate continuously and recover safely.**
 
+## Reusable Helm charts for your platform
+
+Want to adopt this architecture in your own engineering platform? Explore the [Helm Charts for All Resources](./helm-charts/) directory, where reusable Kubernetes deployment templates are being developed for GitOps, progressive delivery, autoscaling, health checks and automated recovery integration. The goal is to let teams configure their own container images and environment-specific values rather than recreate deployment manifests for every service.
+
+**Status:** The Helm chart collection is being developed; the reference architecture above can be adapted independently.
+
 ## Technology stack
 
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
