@@ -24,33 +24,89 @@ Designed around a simple principle: **build once, promote the same immutable ima
 ![Datadog](https://img.shields.io/badge/Datadog-632CA6?style=flat-square&logo=datadog&logoColor=white)
 ![Snyk](https://img.shields.io/badge/Snyk-4C4A73?style=flat-square&logo=snyk&logoColor=white)
 
-## Architecture at a glance
+## Architecture at a glance — all 30 steps
+
+Each numbered box is a distinct pipeline activity. The approved pull request and its required checks are prerequisites, not part of the 30-step post-merge release pipeline.
 
 ```mermaid
-flowchart TD
-    PR["Approved PR / required checks"] --> CI["GitHub Actions: build, test, scan"]
-    CI --> REG["Artifactory: immutable image + Xray gate"]
-    REG --> SB["15–19: Sandbox"]
-    SB --> ST["20–26: Staging"]
-    ST --> PD["27–30: Production"]
-    subgraph NP["Non-production trust boundary"]
-        NARGO["Argo CD: non-production"]
-        SB -->|GitOps desired state| NARGO
-        ST -->|GitOps desired state| NARGO
-        NARGO --> NEKS["Sandbox / Staging EKS"]
+flowchart TB
+    PR["Approved PR + required checks<br/>Merge to main"]
+
+    subgraph C1["CI · 01–04 · Prepare and analyze"]
+        direction LR
+        S01["01 · Code checkout<br/>GitHub Actions"] --> S02["02 · Install dependencies<br/>npm / Artifactory"]
+        S02 --> S03["03 · Application build<br/>TypeScript / npm"]
+        S03 --> S04["04 · Static code analysis<br/>SonarQube"]
     end
-    subgraph PROD["Isolated production trust boundary"]
-        PARGO["Argo CD: production"]
-        PD -->|GitOps desired state| PARGO
-        PARGO --> RO["EKS / Argo Rollouts"]
-        RO --> CAN["Progressive canary"]
-        CAN --> DD["Datadog health gates"]
-        DD -->|Pass| OK["Stable release"]
-        DD -->|Fail| AB["Abort / restore stable traffic"]
-        AB --> GIT["Restore known-good digest in Git"]
-        GIT --> PARGO
+
+    subgraph C2["CI · 05–09 · Quality and security"]
+        direction LR
+        S05["05 · Unit testing<br/>Jest"] --> S06["06 · Integration testing<br/>Jest / Testcontainers"]
+        S06 --> S07["07 · Code coverage<br/>Jest / SonarQube"]
+        S07 --> S08["08 · Code security scanning<br/>Datadog"]
+        S08 --> S09["09 · IaC security scanning<br/>Datadog"]
     end
+
+    subgraph C3["CI · 10–14 · Build and govern the artifact"]
+        direction LR
+        S10["10 · Container image build<br/>Docker / BuildKit"] --> S11["11 · Container image scan<br/>Datadog"]
+        S11 --> S12["12 · Image versioning<br/>GitHub Actions"]
+        S12 --> S13["13 · Publish image<br/>JFrog Artifactory"]
+        S13 --> S14["14 · Artifact policy gate<br/>JFrog Xray"]
+    end
+
+    subgraph SB["Sandbox · 15–19 · Non-production Argo CD / EKS"]
+        direction LR
+        S15["15 · GitOps deployment<br/>GitHub Actions / Argo CD / Helm"] --> S16["16 · Post-deployment validation<br/>Argo CD CLI"]
+        S16 --> S17["17 · Smoke testing<br/>Playwright"]
+        S17 --> S18["18 · Deployed integration tests<br/>Playwright API"]
+        S18 --> S19["19 · End-to-end testing<br/>Playwright"]
+    end
+
+    subgraph ST1["Staging · 20–23 · Non-production Argo CD / EKS"]
+        direction LR
+        S20["20 · Staging promotion<br/>GitHub Actions / Argo CD"] --> S21["21 · Post-deployment validation<br/>Argo CD CLI"]
+        S21 --> S22["22 · Smoke testing<br/>Playwright"]
+        S22 --> S23["23 · Regression testing<br/>Playwright"]
+    end
+
+    subgraph ST2["Staging · 24–26 · Performance and live security"]
+        direction LR
+        S24["24 · Load testing<br/>k6 / Datadog"] --> S25["25 · Stress testing<br/>k6 / Datadog"]
+        S25 --> S26["26 · DAST<br/>Snyk API & Web / ZAP"]
+    end
+
+    subgraph PD["Production · 27–30 · Isolated Argo CD / EKS"]
+        direction LR
+        S27["27 · Production promotion<br/>GitHub Actions / Argo CD"] --> S28["28 · Progressive canary<br/>Argo Rollouts / Istio / Datadog"]
+        S28 -->|Canary passes| S29["29 · Post-deployment validation<br/>Argo CD / Rollouts / Datadog"]
+        S29 -->|All required gates pass| OK["Stable release"]
+        S28 -->|Canary fails| S30["30 · Conditional rollback<br/>Restore known-good digest in Git"]
+        S29 -->|Validation fails| S30
+        S30 --> REC["Verify recovery"]
+    end
+
+    PR --> C1
+    C1 --> C2
+    C2 --> C3
+    C3 -->|Xray policy passes| SB
+    SB -->|All sandbox gates pass| ST1
+    ST1 --> ST2
+    ST2 -->|All staging gates pass| PD
+
+    classDef ci fill:#e8f1fb,stroke:#3973ac,color:#152c47
+    classDef sb fill:#e7f5ef,stroke:#34845e,color:#153d2b
+    classDef st fill:#fff4dc,stroke:#b18426,color:#49330e
+    classDef prod fill:#eee9fb,stroke:#7655ad,color:#33204e
+    classDef recovery fill:#fce8e6,stroke:#b34c43,color:#5d201b
+    class S01,S02,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S14 ci
+    class S15,S16,S17,S18,S19 sb
+    class S20,S21,S22,S23,S24,S25,S26 st
+    class S27,S28,S29 prod
+    class S30,REC recovery
 ```
+
+**Gate policy:** every mandatory check must pass before continuing or promoting. A pre-production failure stops the pipeline and notifies the responsible team. Production failures trigger conditional recovery. The same immutable image digest is promoted through sandbox, staging and production.
 
 GitHub Actions orchestrates the release and updates environment-specific Helm values in Git. Argo CD reconciles those changes into Kubernetes; EKS pulls the approved image from Artifactory. Promotion requires every mandatory gate to pass. Production and non-production use independent Argo CD instances and credentials.
 
