@@ -16,7 +16,7 @@ environments:
     namespace: production
 services:
   - name: demo
-    valuesFile: demo.yaml
+    valuesFile: values.yaml
 sync:
   automated: true
   prune: false

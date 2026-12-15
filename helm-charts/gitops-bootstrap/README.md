@@ -32,4 +32,4 @@ Once Istio and monitoring are ready, enable production by upgrading without that
 
 ## Promotion contract
 
-GitHub Actions updates only image.repository and image.digest in the corresponding environment file: sandbox (15), staging (20), production (27), or restores the previous production digest (30). Never rebuild between environments. The full workflow, image build, tests, post-deployment checks and conditional rollback are still to be implemented. Avoid concurrent releases to the same environment and restrict production Git write permissions.
+GitHub Actions updates only image.repository and image.digest in the corresponding environment values.yaml file: sandbox (15), staging (20), production (27), or restores the previous production digest (30). Never rebuild between environments. The full workflow, image build, tests, post-deployment checks and conditional rollback are still to be implemented. Avoid concurrent releases to the same environment and restrict production Git write permissions.

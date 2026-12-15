@@ -4,8 +4,8 @@ One chart for many stateless services. The initial demo uses public nginx; the a
 
 ```bash
 helm lint helm-charts/application
-helm template sandbox-demo helm-charts/application -n sandbox -f gitops/environments/sandbox/demo.yaml
-helm template production-demo helm-charts/application -n production -f gitops/environments/production/demo.yaml
+helm template sandbox-demo helm-charts/application -n sandbox -f gitops/environments/sandbox/values.yaml
+helm template production-demo helm-charts/application -n production -f gitops/environments/production/values.yaml
 ```
 
 Set image.repository to your GHCR repository and image.digest to sha256:... after publishing. A nonempty digest takes precedence over tag. Use distinct release names and values per service. For custom release names update the inline analysis template references in the canary steps to match the release name plus -canary-health.
