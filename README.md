@@ -2,7 +2,7 @@
 
 **Reference CI/CD Architectural Model** · DevSecOps · GitOps · Progressive Delivery
 
-A technology-agnostic architectural pattern, illustrated with a practical AWS and Kubernetes toolchain, for delivering software securely, reliably and efficiently from code merge to production.
+A technology-agnostic architectural pattern, illustrated with a portable Kubernetes toolchain, for delivering software securely, reliably and efficiently from code merge to production.
 
 Designed around a simple principle: **build once, promote the same immutable image, validate continuously and recover safely.**
 
@@ -10,7 +10,13 @@ Designed around a simple principle: **build once, promote the same immutable ima
 
 Want to adopt this architecture in your own engineering platform? Explore the [Helm Charts for All Resources](./helm-charts/) directory, which contains starter Kubernetes deployment and GitOps bootstrap templates for progressive delivery, autoscaling, health checks and recovery integration. The goal is to let teams configure their own container images and environment-specific values rather than recreate deployment manifests for every service.
 
-**Portfolio implementation:** [Application chart](./helm-charts/application/), [GitOps bootstrap chart](./helm-charts/gitops-bootstrap/), [environment values](./gitops/environments/), and [Prometheus and Grafana installation](./helm-charts/observability/) provide a budget-friendly starting point. GHCR is planned for application images. The commercial enterprise toolchain below remains a reference. Charts require validation in a Kubernetes cluster; the complete release automation is not yet implemented.
+**Portfolio implementation:** [Application chart](./helm-charts/application/), [GitOps bootstrap chart](./helm-charts/gitops-bootstrap/), [environment values](./gitops/environments/), and [Prometheus and Grafana installation](./helm-charts/observability/) provide a budget-friendly starting point. GHCR is planned for application images. The commercial scanning and observability tools below are optional enterprise equivalents; the portable demo uses GHCR, Prometheus/Grafana and can use Trivy for scanning. Charts require validation in a Kubernetes cluster; the complete release automation is not yet implemented.
+
+## Cloud-agnostic deployment
+
+The reference architecture runs on any compatible Kubernetes cluster with the required controllers and resources: DigitalOcean Kubernetes, self-managed Kubernetes on Hetzner, AWS EKS, or local kind/k3s/Minikube. No cloud-specific Kubernetes API, IAM integration, or load balancer is required by the application and GitOps charts. Infrastructure provisioning, storage classes, external load balancers, DNS and identity integrations can be adapted independently to the target platform. A local port-forward works without a paid load balancer.
+
+The default ingress is Traefik v3, with weighted traffic managed by Argo Rollouts. See the [portable ingress installation](./helm-charts/ingress/) and [Prometheus/Grafana guide](./helm-charts/observability/).
 
 ## Technology stack
 
@@ -19,12 +25,11 @@ Want to adopt this architecture in your own engineering platform? Explore the [H
 ![Jest](https://img.shields.io/badge/Jest-C21325?style=flat-square&logo=jest&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![JFrog](https://img.shields.io/badge/JFrog%20Artifactory%20%2F%20Xray-41BF47?style=flat-square&logo=jfrog&logoColor=white)
-![AWS EKS](https://img.shields.io/badge/AWS%20EKS-FF9900?style=flat-square&logo=amazoneks&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-326CE5?style=flat-square&logo=kubernetes&logoColor=white)
 ![Helm](https://img.shields.io/badge/Helm-0F1689?style=flat-square&logo=helm&logoColor=white)
 ![Argo CD](https://img.shields.io/badge/Argo%20CD-EF7B4D?style=flat-square&logo=argo&logoColor=white)
 ![Argo Rollouts](https://img.shields.io/badge/Argo%20Rollouts-EF7B4D?style=flat-square&logo=argo&logoColor=white)
-![Istio](https://img.shields.io/badge/Istio-466BB0?style=flat-square&logo=istio&logoColor=white)
+![Traefik](https://img.shields.io/badge/Traefik-24A1C1?style=flat-square&logo=traefikproxy&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-2EAD33?style=flat-square)
 ![k6](https://img.shields.io/badge/k6-7D64FF?style=flat-square&logo=k6&logoColor=white)
 ![Datadog](https://img.shields.io/badge/Datadog-632CA6?style=flat-square&logo=datadog&logoColor=white)
@@ -61,7 +66,7 @@ flowchart TB
         S13 --> S14["14 · Artifact policy gate<br/>JFrog Xray"]
     end
 
-    subgraph SB["Sandbox · 15–19 · Non-production Argo CD / EKS"]
+    subgraph SB["Sandbox · 15–19 · Non-production Argo CD / Kubernetes"]
         direction LR
         S15["15 · GitOps deployment<br/>GitHub Actions / Argo CD / Helm"] --> S16["16 · Post-deployment validation<br/>Argo CD CLI"]
         S16 --> S17["17 · Smoke testing<br/>Playwright"]
@@ -69,7 +74,7 @@ flowchart TB
         S18 --> S19["19 · End-to-end testing<br/>Playwright"]
     end
 
-    subgraph ST1["Staging · 20–23 · Non-production Argo CD / EKS"]
+    subgraph ST1["Staging · 20–23 · Non-production Argo CD / Kubernetes"]
         direction LR
         S20["20 · Staging promotion<br/>GitHub Actions / Argo CD"] --> S21["21 · Post-deployment validation<br/>Argo CD CLI"]
         S21 --> S22["22 · Smoke testing<br/>Playwright"]
@@ -82,9 +87,9 @@ flowchart TB
         S25 --> S26["26 · DAST<br/>Snyk API & Web / ZAP"]
     end
 
-    subgraph PD["Production · 27–30 · Isolated Argo CD / EKS"]
+    subgraph PD["Production · 27–30 · Isolated Argo CD / Kubernetes"]
         direction LR
-        S27["27 · Production promotion<br/>GitHub Actions / Argo CD"] --> S28["28 · Progressive canary<br/>Argo Rollouts / Istio / Datadog"]
+        S27["27 · Production promotion<br/>GitHub Actions / Argo CD"] --> S28["28 · Progressive canary<br/>Argo Rollouts / Traefik / Prometheus"]
         S28 -->|Canary passes| S29["29 · Post-deployment validation<br/>Argo CD / Rollouts / Datadog"]
         S29 -->|All required gates pass| OK["Stable release"]
         S28 -->|Canary fails| S30["30 · Conditional rollback<br/>Restore known-good digest in Git"]
@@ -114,7 +119,7 @@ flowchart TB
 
 **Gate policy:** every mandatory check must pass before continuing or promoting. A pre-production failure stops the pipeline and notifies the responsible team. Production failures trigger conditional recovery. The same immutable image digest is promoted through sandbox, staging and production.
 
-GitHub Actions orchestrates the release and updates environment-specific Helm values in Git. Argo CD reconciles those changes into Kubernetes; EKS pulls the approved image from Artifactory. Promotion requires every mandatory gate to pass. Production and non-production use independent Argo CD instances and credentials.
+GitHub Actions orchestrates the release and updates environment-specific Helm values in Git. Argo CD reconciles those changes into Kubernetes; Kubernetes pulls the approved image from Artifactory. Promotion requires every mandatory gate to pass. Production and non-production use independent Argo CD instances and credentials.
 
 ## The 30-step delivery model
 
@@ -164,7 +169,7 @@ GitHub Actions orchestrates the release and updates environment-specific Helm va
 | Step | Activity | Technology |
 | --- | --- | --- |
 | 27 | Promote approved digest through isolated GitOps | GitHub Actions / Argo CD |
-| 28 | Canary deployment and automated analysis | Argo Rollouts / Istio / Datadog |
+| 28 | Canary deployment and automated analysis | Argo Rollouts / Traefik / Prometheus |
 | 29 | Post-deployment health validation | GitHub Actions / Argo Rollouts / Datadog |
 | 30 | Conditional rollback and GitOps reconciliation | GitHub Actions / Argo Rollouts |
 

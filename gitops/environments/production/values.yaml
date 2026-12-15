@@ -6,10 +6,10 @@ image:
 deployment:
   strategy: canary
   canary:
-    istio:
+    traefik:
       enabled: true
-      hosts: ["demo.example.test"]
-      gateways: ["mesh"]
+      host: demo.example.test
+      entryPoints: ["web"]
     analysis:
       enabled: true
     steps:

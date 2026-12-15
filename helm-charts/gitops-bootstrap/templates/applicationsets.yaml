@@ -36,10 +36,10 @@ spec:
           kind: Service
           jsonPointers:
             - /spec/selector/rollouts-pod-template-hash
-        - group: networking.istio.io
-          kind: VirtualService
+        - group: traefik.io
+          kind: TraefikService
           jqPathExpressions:
-            - '.spec.http[] | select(.name == "primary") | .route[].weight'
+            - '.spec.weighted.services[].weight'
       syncPolicy:
         {{- if $.Values.sync.automated }}
         automated:

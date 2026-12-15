@@ -1,6 +1,6 @@
 # Observability: Prometheus and Grafana
 
-Free, open-source tooling for the portfolio implementation instead of a Datadog subscription. Use the official community kube-prometheus-stack chart; no custom monitoring installation chart is required. AWS compute/storage may still cost money; use kind or Minikube locally for a low-cost interview demo.
+Free, open-source tooling for the portfolio implementation instead of a Datadog subscription. Use the official community kube-prometheus-stack chart; no custom monitoring installation chart is required. Cloud compute/storage may still cost money; use kind or Minikube locally for a low-cost interview demo.
 
 ## 1. Check prerequisites
 
@@ -48,33 +48,15 @@ kubectl -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-pa
 
 Prometheus: http://localhost:9090. If names differ, inspect kubectl get svc. Explore built-in Kubernetes dashboards and query up in Prometheus.
 
-## 4. Collect Istio application traffic metrics
+## 4. Collect Traefik ingress metrics
 
-Istio must be installed with telemetry enabled. Enable injection in the demo production namespace before deploying applications. The standard Kubernetes monitoring stack does not automatically scrape every Istio sidecar; create the following example PodMonitor after checking that the proxy exposes its metrics port and that the Prometheus podMonitorSelector matches the release label. Adjust to the installed mesh version.
+Follow the [Traefik installation guide](../ingress/) to enable its Prometheus service metrics and ServiceMonitor. Confirm Prometheus discovers the Traefik scrape target. Send demo requests through the ingress, then query:
 
-```yaml
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: istio-sidecars
-  namespace: monitoring
-  labels:
-    release: monitoring
-spec:
-  namespaceSelector:
-    matchNames: [production]
-  selector:
-    matchExpressions:
-      - key: security.istio.io/tlsMode
-        operator: In
-        values: [istio]
-  podMetricsEndpoints:
-    - port: http-envoy-prom
-      path: /stats/prometheus
-      interval: 15s
+```promql
+sum by (service, code) (rate(traefik_service_requests_total[2m]))
 ```
 
-Save as istio-podmonitor.yaml and apply with kubectl apply -f istio-podmonitor.yaml. Check targets in Prometheus and query istio_requests_total while generating traffic through the mesh VirtualService. If absent, inspect proxy port names, scrape targets, telemetry settings, labels and network policy before enabling analysis. Avoid duplicate scraping if another Istio integration already exists.
+The canary gate uses the leaf backend service label, not the aggregate weighted service. Confirm the actual canary service label in your installed Traefik release; set deployment.canary.analysis.serviceLabelRegex in the production values if the default does not match. Ensure stable and canary traffic are distinguishable. Missing metrics or insufficient traffic fail the example analysis; do not bypass that gate to fix monitoring.
 
 ## 5. Canary and recovery demo
 
@@ -94,4 +76,4 @@ helm uninstall monitoring -n monitoring
 
 Remove separately created PodMonitors if appropriate. Do not delete shared CRDs or namespaces from a cluster used by other teams.
 
-References: [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack), [Istio Prometheus integration](https://istio.io/latest/docs/ops/integrations/prometheus/), [Argo Rollouts analysis](https://argoproj.github.io/argo-rollouts/features/analysis/).
+References: [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack), [Traefik metrics](https://doc.traefik.io/traefik/reference/install-configuration/observability/metrics/), [Argo Rollouts analysis](https://argoproj.github.io/argo-rollouts/features/analysis/).

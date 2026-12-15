@@ -1,4 +1,6 @@
 {{- if and (eq .Values.deployment.strategy "canary") .Values.deployment.canary.analysis.enabled }}
+{{- $defaultRegex := printf ".*%s-%s-canary-%v@kubernetescrd" .Release.Namespace .Release.Name .Values.service.port }}
+{{- $serviceRegex := default $defaultRegex .Values.deployment.canary.analysis.serviceLabelRegex }}
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -14,7 +16,7 @@ spec:
         prometheus:
           address: {{ .Values.deployment.canary.analysis.address | quote }}
           query: |
-            sum(increase(istio_requests_total{reporter="destination",destination_service_name="{{ .Release.Name }}-canary",destination_service_namespace="{{ .Release.Namespace }}"}[2m])) or vector(0)
+            sum(increase(traefik_service_requests_total{service=~{{ $serviceRegex | quote }}}[2m])) or vector(0)
     - name: canary-success-rate
       interval: {{ .Values.deployment.canary.analysis.interval }}
       count: {{ .Values.deployment.canary.analysis.count }}
@@ -24,7 +26,7 @@ spec:
         prometheus:
           address: {{ .Values.deployment.canary.analysis.address | quote }}
           query: |
-            (sum(rate(istio_requests_total{reporter="destination",destination_service_name="{{ .Release.Name }}-canary",destination_service_namespace="{{ .Release.Namespace }}",response_code!~"5.."}[2m])) or vector(0))
+            (sum(rate(traefik_service_requests_total{service=~{{ $serviceRegex | quote }},code!~"5.."}[2m])) or vector(0))
             /
-            clamp_min((sum(rate(istio_requests_total{reporter="destination",destination_service_name="{{ .Release.Name }}-canary",destination_service_namespace="{{ .Release.Namespace }}"}[2m])) or vector(0)), 0.000001)
+            clamp_min((sum(rate(traefik_service_requests_total{service=~{{ $serviceRegex | quote }}}[2m])) or vector(0)), 0.000001)
 {{- end }}

@@ -19,7 +19,7 @@ helm upgrade --install argocd argo/argo-cd -n argocd --create-namespace --versio
 helm upgrade --install argo-rollouts argo/argo-rollouts -n argo-rollouts --create-namespace --version "$ROLLOUTS_VERSION" --wait
 ```
 
-Install Istio and observability before enabling production; see the [observability guide](../observability/). Use the official Istio installation instructions (https://istio.io/latest/docs/setup/install/helm/) and label the production namespace for injection before creating workloads. For a minimal first run, disable production.
+Install [Traefik ingress](../ingress/) and [observability](../observability/) before enabling production. No cloud-specific load balancer or service mesh is required. For a minimal first run, disable production.
 
 ```bash
 helm lint helm-charts/gitops-bootstrap
@@ -28,7 +28,7 @@ helm upgrade --install portfolio helm-charts/gitops-bootstrap -n argocd --set en
 kubectl -n argocd get appprojects,applicationsets,applications
 ```
 
-Once Istio and monitoring are ready, enable production by upgrading without that override. Argo CD needs access to the repository and destination clusters. Default settings are a single-cluster interview demo; use separate Argo CD installations, credentials and enabled environment sets for a production-grade model. Set destination server addresses for registered remote clusters. Automated prune is disabled by default; review before enabling. Controller-managed service selectors and route weights are ignored so Argo CD does not fight rollouts.
+Once Traefik and monitoring are ready, enable production by upgrading without that override. Argo CD needs access to the repository and destination clusters. Default settings are a single-cluster interview demo; use separate Argo CD installations, credentials and enabled environment sets for a production-grade model. Set destination server addresses for registered remote clusters. Automated prune is disabled by default; review before enabling. Controller-managed service selectors and route weights are ignored so Argo CD does not fight rollouts.
 
 ## Promotion contract
 

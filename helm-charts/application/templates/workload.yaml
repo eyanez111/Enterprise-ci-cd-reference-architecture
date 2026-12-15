@@ -2,8 +2,8 @@
 {{- if not (has .Values.deployment.strategy (list "rolling" "canary")) -}}
 {{- fail "deployment.strategy must be rolling or canary" -}}
 {{- end -}}
-{{- if and $canary .Values.deployment.canary.analysis.enabled (not .Values.deployment.canary.istio.enabled) -}}
-{{- fail "The included Istio metrics analysis requires Istio traffic routing" -}}
+{{- if and $canary .Values.deployment.canary.analysis.enabled (not .Values.deployment.canary.traefik.enabled) -}}
+{{- fail "The included Prometheus analysis requires Traefik traffic routing" -}}
 {{- end }}
 apiVersion: {{ if $canary }}argoproj.io/v1alpha1{{ else }}apps/v1{{ end }}
 kind: {{ if $canary }}Rollout{{ else }}Deployment{{ end }}
@@ -25,12 +25,10 @@ spec:
       stableService: {{ .Release.Name }}-stable
       canaryService: {{ .Release.Name }}-canary
       scaleDownDelaySeconds: {{ .Values.deployment.canary.scaleDownDelaySeconds }}
-      {{- if .Values.deployment.canary.istio.enabled }}
+      {{- if .Values.deployment.canary.traefik.enabled }}
       trafficRouting:
-        istio:
-          virtualService:
-            name: {{ .Release.Name }}
-            routes: [primary]
+        traefik:
+          weightedTraefikServiceName: {{ .Release.Name }}
       {{- end }}
       steps:
         {{- toYaml .Values.deployment.canary.steps | nindent 8 }}

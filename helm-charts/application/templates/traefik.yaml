@@ -1,0 +1,27 @@
+{{- if and (eq .Values.deployment.strategy "canary") .Values.deployment.canary.traefik.enabled }}
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  weighted:
+    services:
+      - name: {{ .Release.Name }}-stable
+        port: {{ .Values.service.port }}
+      - name: {{ .Release.Name }}-canary
+        port: {{ .Values.service.port }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  entryPoints:
+    {{- toYaml .Values.deployment.canary.traefik.entryPoints | nindent 4 }}
+  routes:
+    - kind: Rule
+      match: {{ printf "Host(%s)" (printf "`%s`" .Values.deployment.canary.traefik.host) | quote }}
+      services:
+        - name: {{ .Release.Name }}
+          kind: TraefikService
+{{- end }}

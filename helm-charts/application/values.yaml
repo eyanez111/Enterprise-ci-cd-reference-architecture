@@ -25,13 +25,14 @@ deployment:
   strategy: rolling
   canary:
     scaleDownDelaySeconds: 1200
-    istio:
+    traefik:
       enabled: false
-      hosts: []
-      gateways: ["mesh"]
+      host: demo.example.test
+      entryPoints: ["web"]
     analysis:
       enabled: false
       address: http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+      serviceLabelRegex: "" # optional override; verify actual labels in Prometheus
       minRequests: 10
       minSuccessRate: 0.99
       interval: 30s
