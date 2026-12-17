@@ -18,6 +18,8 @@ The reference architecture runs on any compatible Kubernetes cluster with the re
 
 The default ingress is Traefik v3, with weighted traffic managed by Argo Rollouts. See the [portable ingress installation](./helm-charts/ingress/) and [Prometheus/Grafana guide](./helm-charts/observability/).
 
+Start with the [low-cost RKE2 and Rancher lab on Hetzner](./hetzner-rke2/). The guide walks through creating a project token, provisioning two or three nodes with Terraform, signing in to Rancher and deleting the lab when you finish.
+
 ## Technology stack
 
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
