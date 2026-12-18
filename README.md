@@ -18,7 +18,20 @@ The reference architecture runs on any compatible Kubernetes cluster with the re
 
 The default ingress is Traefik v3, with weighted traffic managed by Argo Rollouts. See the [portable ingress installation](./helm-charts/ingress/) and [Prometheus/Grafana guide](./helm-charts/observability/).
 
-Start with the [low-cost RKE2 and Rancher lab on Hetzner](./hetzner-rke2/). The guide walks through creating a project token, provisioning two or three nodes with Terraform, signing in to Rancher and deleting the lab when you finish.
+Start with the [low-cost RKE2 and Rancher lab on Hetzner](./hetzner-rke2/). The guide walks through creating a project token, provisioning two or three nodes and a private Hetzner load balancer with Terraform, signing in to Rancher and deleting the lab when you finish.
+
+### Hetzner lab traffic flow
+
+```mermaid
+flowchart TD
+  PC["Browser · localhost tunnel 8443"] -->|SSH| S["lab-server · RKE2 API and etcd"]
+  S -->|Forward TCP 443| LB["Private Hetzner LB11 · 10.20.1.5"]
+  LB -->|TCP 443| W1["Traefik · worker 1"]
+  LB -.->|TCP 443| W2["Traefik · optional worker 2"]
+  W1 --> R["Rancher Service"]
+  W2 --> R
+  R --> P["One Rancher pod on a worker"]
+```
 
 ## Technology stack
 

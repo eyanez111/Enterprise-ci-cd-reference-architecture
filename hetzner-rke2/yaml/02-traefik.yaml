@@ -1,0 +1,9 @@
+# LB11 forwards TCP to this port on each worker.
+deployment:
+  kind: DaemonSet
+ports:
+  websecure:
+    hostPort: 443
+service:
+  spec:
+    type: ClusterIP

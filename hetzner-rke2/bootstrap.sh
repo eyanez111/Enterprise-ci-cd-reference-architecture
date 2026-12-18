@@ -11,6 +11,8 @@ for i in "${!ips[@]}"; do
   remote "$i" 'cloud-init status --wait && install -d -m 700 /etc/rancher/rke2'
 done
 
+tar -cf - yaml/*.yaml | remote 0 "tar -xf - -C /root"
+
 for i in "${!ips[@]}"; do
   role=server
   if (( i > 0 )); then
@@ -27,19 +29,7 @@ iface=$(ip -o -4 addr show | awk -v addr="$ip" 'index($4,addr "/")==1 {print $2}
 if [[ $role == server ]]; then
   manifests=/var/lib/rancher/rke2/server/manifests
   mkdir -p "$manifests"
-  cat > "$manifests/rke2-canal-config.yaml" <<CANAL
-apiVersion: helm.cattle.io/v1
-kind: HelmChartConfig
-metadata:
-  name: rke2-canal
-  namespace: kube-system
-spec:
-  valuesContent: |-
-    flannel:
-      iface: "$iface"
-    calico:
-      vethuMTU: 1400
-CANAL
+  sed "s/PRIVATE_INTERFACE/$iface/" /root/yaml/01-canal.yaml > "$manifests/rke2-canal-config.yaml"
 fi
 umask 077
 config=/etc/rancher/rke2/config.yaml
@@ -81,12 +71,11 @@ deploy() {
   helm upgrade --install "$@" --create-namespace --wait --timeout 15m
 }
 deploy traefik traefik --repo https://traefik.github.io/charts --version 43.3.0 -n traefik \
-  --set deployment.kind=DaemonSet --set ports.websecure.hostPort=443 --set service.spec.type=ClusterIP
+  -f yaml/02-traefik.yaml
 deploy cert-manager cert-manager --repo https://charts.jetstack.io --version v1.21.3 \
-  -n cert-manager --set crds.enabled=true
+  -n cert-manager -f yaml/03-cert-manager.yaml
 deploy rancher rancher --repo https://releases.rancher.com/server-charts/stable --version 2.16.0 \
-  -n cattle-system --set hostname=rancher.10.20.1.11.sslip.io --set replicas=1 \
-  --set ingress.ingressClassName=traefik --set ingress.tls.source=rancher
+  -n cattle-system -f yaml/04-rancher.yaml
 kubectl -n cattle-system get pods -o wide
 SERVER
-echo "Local hosts entry: ${ips[1]} rancher.10.20.1.11.sslip.io"
+echo "Local hosts entry: 127.0.0.1 rancher.10.20.1.5.sslip.io"

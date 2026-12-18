@@ -8,17 +8,18 @@ Build a small Kubernetes cluster, sign in to Rancher and see which node runs the
 
 ```mermaid
 flowchart TD
-  PC[Your computer] -->|SSH from your IP| S[lab-server · RKE2 API and etcd]
-  PC -->|HTTPS from your IP| T[Traefik on worker 1]
-  T --> R[Rancher Service]
-  R --> P[One Rancher server pod on a worker]
-  W1[lab-worker-1] -->|Private network| S
-  W2[Optional lab-worker-2] -.->|Private network| S
+  PC["Browser · localhost tunnel 8443"] -->|SSH| S["lab-server · RKE2 API and etcd"]
+  S -->|Forward TCP 443| LB["Private Hetzner LB11 · 10.20.1.5"]
+  LB -->|TCP 443| W1["Traefik · worker 1"]
+  LB -.->|TCP 443| W2["Traefik · optional worker 2"]
+  W1 --> R["Rancher Service"]
+  W2 --> R
+  R --> P["One Rancher pod on a worker"]
 ```
 
-Terraform creates the VMs, SSH key registration, firewall and private network. [bootstrap.sh](./bootstrap.sh) uses SSH to install RKE2, then Helm to install Traefik, cert-manager and Rancher. This keeps the RKE2 join token out of Terraform state and avoids paying for a dedicated Rancher VM, managed control plane or external load balancer.
+Terraform creates the VMs, SSH key registration, firewall, private network and [LB11 load balancer](./load-balancer.tf). [bootstrap.sh](./bootstrap.sh) uses SSH to install RKE2, then Helm to install Traefik, cert-manager and Rancher. This keeps the RKE2 join token out of Terraform state and avoids paying for a dedicated Rancher VM, or managed control plane.
 
-The server has a scheduling taint so ordinary workloads land on workers. With two nodes, worker 1 hosts Rancher. With three, either worker can host the single Rancher replica. Traefik on worker 1 can route to both. Losing worker 1 still breaks this guide’s browser entry point. Losing the only server takes down the Kubernetes API and etcd. **Neither layout is highly available.** Keep important data and production credentials elsewhere.
+The server has a scheduling taint so ordinary workloads land on workers. With two nodes, worker 1 hosts Rancher. With three, either worker can host the single Rancher replica. LB11 distributes new TCP connections across healthy workers. Traefik terminates TLS. With one worker there is no alternate target. With two, the balancer can bypass a failed listener, but Rancher may need time to reschedule. TCP checks verify the listener only. Losing the only server takes down the Kubernetes API and etcd. **Neither layout is highly available.** Keep important data and production credentials elsewhere.
 
 ## 1. Choose a size
 
@@ -31,7 +32,7 @@ Hetzner’s small shared CPU instances make it one of the lower-cost options wor
 
 In [Hetzner Console](https://console.hetzner.cloud/), preview **Create Server** in Falkenstein, Germany. Look under shared CPU for a small x86 plan with **4 vCPU and 8 GB RAM** per node. Check availability and the current price before applying. Leave the creation screen without ordering anything. Terraform creates the machines. If CX33 is unavailable, set the equivalent x86 plan IDs in your variables. The script downloads an amd64 Helm binary.
 
-Estimate a short session by multiplying **hours × node count × (hourly VM price + hourly primary IPv4 price)**. Check [current pricing](https://www.hetzner.com/cloud/) for monthly caps, taxes, transfer allowances and regional differences. A third identical node adds roughly 50% to the hourly infrastructure cost. Start with two and check memory before adding monitoring or CI runners. Powering off a VM still incurs charges.
+Estimate a short session by multiplying **hours × [node count × (hourly VM price + hourly primary IPv4 price) + hourly LB11 price]**. Check [current pricing](https://www.hetzner.com/cloud/) for monthly caps, taxes, transfer allowances and regional differences. A third identical node adds roughly 50% to the VM and IP subtotal. Start with two and check memory before adding monitoring or CI runners. Powering off a VM still incurs charges.
 
 ## 2. Create a project token
 
@@ -73,7 +74,7 @@ terraform apply lab.tfplan
 terraform output addresses
 ```
 
-Expect six resources for two nodes or seven for three. The output lists the server first, then workers. The firewall allows inbound TCP 22 and 443 only from your address. The Kubernetes API and registration ports have no public ingress rule. Keep the private network dedicated to this lab. Hetzner Cloud firewalls do not filter traffic within it.
+Expect ten resources for two nodes or twelve for three. The output lists the server first, then workers. The firewall allows inbound TCP 22 only from your address. The load balancer has its public interface disabled. All targets use private IPs. Direct HTTPS, the Kubernetes API and registration ports have no public ingress rule. Keep the private network dedicated to this lab. Hetzner Cloud firewalls do not filter traffic within it.
 
 ## 4. Install RKE2 and Rancher
 
@@ -83,19 +84,35 @@ Wait for SSH to become available. Verify each new host key against its fingerpri
 bash bootstrap.sh
 ```
 
-The script waits for cloud-init, starts the server at `10.20.1.10`, securely pipes its join token to workers over SSH and waits for all nodes to become Ready. Canal uses the private interface. The lab assumes the same private interface name across VMs. Traefik uses worker port 443 and cert-manager issues the lab certificate. Image downloads can take several minutes.
+The load balancer is provisioned first by Terraform. Its targets stay unhealthy until Traefik starts. The script uses the following files in order. Do not apply the directory with kubectl because steps 2–4 are Helm values.
+
+| Order | Configuration | What happens |
+| --- | --- | --- |
+| 1 | [Canal](yaml/01-canal.yaml) | Insert the private interface name and stage the RKE2 HelmChartConfig before starting the server. Wait for all nodes to be Ready. |
+| 2 | [Traefik](yaml/02-traefik.yaml) | Bind worker port 443 for LB11. ClusterIP keeps Kubernetes from requesting a second balancer. |
+| 3 | [cert-manager](yaml/03-cert-manager.yaml) | Install certificate CRDs and controllers. |
+| 4 | [Rancher](yaml/04-rancher.yaml) | Create the single replica and TLS ingress using the load balancer hostname. |
+
+Each Helm command waits for readiness before the next release starts. The script waits for cloud-init, starts the server at `10.20.1.10`, securely pipes its join token to workers over SSH and waits for all nodes to become Ready. Canal uses the private interface. The lab assumes the same private interface name across VMs. Traefik uses worker port 443 and cert-manager issues the lab certificate. Image downloads can take several minutes.
 
 The script pins RKE2 v1.36.7+rke2r1, Helm 3.19.0, Traefik 43.3.0, cert-manager v1.21.3 and Rancher 2.16.0. Before changing versions, check the [Rancher support matrix](https://www.suse.com/suse-rancher/support-matrix/all-supported-versions/) and [RKE2 requirements](https://docs.rke2.io/install/requirements).
 
 ## 5. Sign in to Rancher
 
-Copy the last hosts entry printed by the script into your **browser computer’s** hosts file with administrator privileges. Use `/etc/hosts` on Linux or macOS and `C:\Windows\System32\drivers\etc\hosts` on Windows. Replace the placeholder with worker 1’s public IPv4.
+Copy the last hosts entry printed by the script into your **browser computer’s** hosts file with administrator privileges. Use `/etc/hosts` on Linux or macOS and `C:\Windows\System32\drivers\etc\hosts` on Windows. Remove any previous worker override.
 
 ```text
-<worker-1-public-ip> rancher.10.20.1.11.sslip.io
+127.0.0.1 rancher.10.20.1.5.sslip.io
 ```
 
-Inside Kubernetes, sslip.io resolves that name to worker 1’s private IP. Your local override sends browser traffic to its public IP. No domain purchase is needed.
+Inside Kubernetes, sslip.io resolves that name to the private load balancer. Your browser uses the loopback address instead. In the Hetzner console, check **Load Balancers → lab-ingress → Targets** for one or two healthy workers. Start a tunnel from the Terraform directory and leave it running while using Rancher.
+
+```bash
+SERVER=$(terraform output -json addresses | jq -r '.[0]')
+ssh -NT -o ExitOnForwardFailure=yes -L "127.0.0.1:8443:$(terraform output -raw ingress_ip):443" root@"$SERVER"
+```
+
+In a second terminal in the same directory, retrieve the certificate fingerprint and initial password.
 
 ```bash
 SERVER=$(terraform output -json addresses | jq -r '.[0]')
@@ -110,7 +127,7 @@ kubectl -n cattle-system get secret bootstrap-secret -o jsonpath='{.data.bootstr
 echo
 ```
 
-Expect two or three Ready nodes with private internal IPs and one running Rancher server pod. Open [Rancher](https://rancher.10.20.1.11.sslip.io). The lab CA is private. Compare the browser certificate’s SHA-256 fingerprint to the SSH output before accepting a site-specific exception. Enter the bootstrap password, set a unique admin password and confirm the displayed server URL. Open **local → Cluster Explorer → Workloads → Pods** and find Rancher in `cattle-system`. Compare its node to the command output.
+Expect two or three Ready nodes with private internal IPs and one running Rancher server pod. Open [Rancher](https://rancher.10.20.1.5.sslip.io:8443/). The lab CA is private. Compare the browser certificate’s SHA-256 fingerprint to the SSH output before accepting a site-specific exception. Enter the bootstrap password, set a unique admin password and set the canonical server URL to `https://rancher.10.20.1.5.sslip.io` without the local tunnel port so cluster agents can reach it. Open **local → Cluster Explorer → Workloads → Pods** and find Rancher in `cattle-system`. Compare its node to the command output.
 
 ## 6. Try GitOps
 
@@ -129,7 +146,7 @@ terraform state list
 unset HCLOUD_TOKEN
 ```
 
-Confirm the state list is empty. Check the Hetzner project for remaining servers and primary IPs, remove the hosts entry and revoke the project token under **Security → API Tokens**. Protect local state and saved plans until cleanup completes.
+Confirm the state list is empty. Check the Hetzner project for remaining servers, load balancers and primary IPs, stop the tunnel with Ctrl+C, remove the hosts entry and revoke the project token under **Security → API Tokens**. Protect local state and saved plans until cleanup completes.
 
 ## Troubleshooting
 
@@ -138,8 +155,8 @@ Confirm the state list is empty. Check the Hetzner project for remaining servers
 | SSH times out | Check the current public IPv4, update `admin_cidr` and reapply. Retry after first boot. |
 | Worker never joins | On the worker, inspect `journalctl -u rke2-agent -n 80` and `ip -br addr`. Check the private interface matches the server’s Canal configuration. |
 | Rancher stays Pending | On the server, run `kubectl get events -A --sort-by=.lastTimestamp` and check worker memory. |
-| Browser cannot connect | Confirm the local hosts entry points to worker 1 and run `kubectl -n traefik get pods -o wide` on the server. |
-| Rancher agents cannot connect | Check whether cluster DNS filters private sslip.io answers. The hostname must resolve to 10.20.1.11 inside the cluster. |
+| Browser cannot connect | Check the SSH tunnel, loopback hosts entry and LB11 target health and run `kubectl -n traefik get pods -o wide` on the server. |
+| Rancher agents cannot connect | Check whether cluster DNS filters private sslip.io answers. The hostname must resolve to 10.20.1.5 inside the cluster. |
 | Interrupted installation | Fix the reported problem and rerun `bash bootstrap.sh`. Active RKE2 services are skipped and Helm reconciles the releases. |
 
 Choose the node count before installation. Terraform does not drain nodes or remove Kubernetes node records. For a different topology, destroy and recreate this disposable lab.

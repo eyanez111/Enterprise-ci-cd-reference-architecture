@@ -1,0 +1,6 @@
+hostname: rancher.10.20.1.5.sslip.io
+replicas: 1
+ingress:
+  ingressClassName: traefik
+  tls:
+    source: rancher

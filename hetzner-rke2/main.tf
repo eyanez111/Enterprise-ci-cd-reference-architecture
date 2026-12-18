@@ -19,7 +19,7 @@ resource "hcloud_network_subnet" "nodes" {
 resource "hcloud_firewall" "lab" {
   name = "rke2-lab"
   dynamic "rule" {
-    for_each = ["22", "443"]
+    for_each = ["22"]
     content {
       direction  = "in"
       protocol   = "tcp"
