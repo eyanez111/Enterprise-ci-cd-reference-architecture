@@ -14,10 +14,10 @@ variable "ssh_public_key" {
 
 variable "node_count" {
   type    = number
-  default = 2
+  default = 3
   validation {
-    condition     = contains([2, 3], var.node_count)
-    error_message = "Choose 2 or 3 total nodes."
+    condition     = var.node_count == 3
+    error_message = "This lab requires exactly 3 nodes."
   }
 }
 
@@ -32,10 +32,10 @@ variable "location" {
 
 variable "server_type" {
   type    = string
-  default = "cx33"
+  default = "cx23"
 }
 
 variable "worker_type" {
   type    = string
-  default = "cx33"
+  default = "cx23"
 }

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mapfile -t ips < <(terraform output -json addresses | jq -r '.[]')
-[[ ${#ips[@]} == 2 || ${#ips[@]} == 3 ]] || { echo "Run terraform apply first." >&2; exit 1; }
+[[ ${#ips[@]} == 3 ]] || { echo "Run terraform apply first." >&2; exit 1; }
 remote() {
   ssh -o ConnectTimeout=10 "root@${ips[$1]}" "${@:2}"
 }
@@ -52,7 +52,8 @@ fi
 NODE
 done
 
-remote 0 bash -s -- "${#ips[@]}" <<'SERVER'
+admin=$(terraform output -raw admin_cidr)
+remote 0 bash -s -- "${#ips[@]}" "$admin" <<'SERVER'
 set -euo pipefail
 export PATH=/var/lib/rancher/rke2/bin:$PATH KUBECONFIG=/etc/rancher/rke2/rke2.yaml
 for ((n=0; n<60; n++)); do
@@ -70,12 +71,13 @@ install linux-amd64/helm /usr/local/bin/helm
 deploy() {
   helm upgrade --install "$@" --create-namespace --wait --timeout 15m
 }
+sed "s|ADMIN_CIDR|$2|" yaml/02-traefik.yaml > /root/traefik-values.yaml
 deploy traefik traefik --repo https://traefik.github.io/charts --version 43.3.0 -n traefik \
-  -f yaml/02-traefik.yaml
+  -f /root/traefik-values.yaml
 deploy cert-manager cert-manager --repo https://charts.jetstack.io --version v1.21.3 \
   -n cert-manager -f yaml/03-cert-manager.yaml
 deploy rancher rancher --repo https://releases.rancher.com/server-charts/stable --version 2.16.0 \
   -n cattle-system -f yaml/04-rancher.yaml
 kubectl -n cattle-system get pods -o wide
 SERVER
-echo "Local hosts entry: 127.0.0.1 rancher.10.20.1.5.sslip.io"
+echo "Local hosts entry: $(terraform output -raw ingress_ip) rancher.10.20.1.5.sslip.io"

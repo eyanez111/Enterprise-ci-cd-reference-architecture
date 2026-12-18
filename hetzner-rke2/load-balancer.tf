@@ -11,7 +11,7 @@ resource "hcloud_load_balancer_network" "ingress" {
   load_balancer_id        = hcloud_load_balancer.ingress.id
   subnet_id               = hcloud_network_subnet.nodes.id
   ip                      = "10.20.1.5"
-  enable_public_interface = false
+  enable_public_interface = true
 }
 
 resource "hcloud_load_balancer_target" "worker" {
@@ -28,6 +28,7 @@ resource "hcloud_load_balancer_service" "https" {
   protocol         = "tcp"
   listen_port      = 443
   destination_port = 443
+  proxyprotocol    = true
   health_check {
     protocol = "tcp"
     port     = 443
@@ -39,5 +40,9 @@ resource "hcloud_load_balancer_service" "https" {
 }
 
 output "ingress_ip" {
-  value = hcloud_load_balancer_network.ingress.ip
+  value = hcloud_load_balancer.ingress.ipv4
+}
+
+output "admin_cidr" {
+  value = var.admin_cidr
 }

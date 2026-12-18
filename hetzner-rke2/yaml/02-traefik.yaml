@@ -4,6 +4,24 @@ deployment:
 ports:
   websecure:
     hostPort: 443
+    proxyProtocol:
+      trustedIPs: ["10.20.1.5/32"]
+    http:
+      middlewares: ["traefik-lab-access@kubernetescrd"]
 service:
   spec:
     type: ClusterIP
+extraObjects:
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: lab-access
+      namespace: traefik
+    spec:
+      ipAllowList:
+        sourceRange:
+          - "ADMIN_CIDR"
+          - "10.20.1.10/32"
+          - "10.20.1.11/32"
+          - "10.20.1.12/32"
+          - "10.42.0.0/16"

@@ -18,19 +18,25 @@ The reference architecture runs on any compatible Kubernetes cluster with the re
 
 The default ingress is Traefik v3, with weighted traffic managed by Argo Rollouts. See the [portable ingress installation](./helm-charts/ingress/) and [Prometheus/Grafana guide](./helm-charts/observability/).
 
-Start with the [low-cost RKE2 and Rancher lab on Hetzner](./hetzner-rke2/). The guide walks through creating a project token, provisioning two or three nodes and a private Hetzner load balancer with Terraform, signing in to Rancher and deleting the lab when you finish.
+Start with the [low-cost RKE2 and Rancher lab on Hetzner](./hetzner-rke2/). The guide walks through creating a project token, provisioning three CX23 nodes and a public Hetzner LB11 with Terraform, signing in to Rancher and deleting the lab when you finish.
 
 ### Hetzner lab traffic flow
 
 ```mermaid
 flowchart TD
-  PC["Browser · localhost tunnel 8443"] -->|SSH| S["lab-server · RKE2 API and etcd"]
-  S -->|Forward TCP 443| LB["Private Hetzner LB11 · 10.20.1.5"]
-  LB -->|TCP 443| W1["Traefik · worker 1"]
-  LB -.->|TCP 443| W2["Traefik · optional worker 2"]
-  W1 --> R["Rancher Service"]
-  W2 --> R
-  R --> P["One Rancher pod on a worker"]
+  PC["Local computer"] -->|HTTPS 443| LB["Public Hetzner LB11"]
+  subgraph Cluster["Three CX23 nodes · private network"]
+    S["Node 1 · RKE2 control plane + embedded etcd"]
+    W1["Node 2 · worker 1 + Traefik"]
+    W2["Node 3 · worker 2 + Traefik"]
+    W1 -.->|Private API| S
+    W2 -.->|Private API| S
+    W1 --> R["Rancher Service"]
+    W2 --> R
+    R --> P["One Rancher pod on either worker"]
+  end
+  LB -->|Private TCP 443| W1
+  LB -->|Private TCP 443| W2
 ```
 
 ## Technology stack

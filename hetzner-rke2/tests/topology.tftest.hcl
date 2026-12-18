@@ -5,19 +5,19 @@ variables {
   ssh_public_key = "tests/topology.tftest.hcl"
 }
 
-run "default_pair" {
+run "public_ingress" {
   command = plan
   assert {
-    condition     = length(hcloud_load_balancer_target.worker) == 1 && !hcloud_load_balancer_network.ingress.enable_public_interface && hcloud_load_balancer_service.https.listen_port == 443
-    error_message = "Expected a private HTTPS load balancer with one target."
+    condition     = length(hcloud_load_balancer_target.worker) == 2 && hcloud_load_balancer_network.ingress.enable_public_interface && hcloud_load_balancer_service.https.proxyprotocol && hcloud_load_balancer_service.https.listen_port == 443
+    error_message = "Expected a public HTTPS load balancer with two targets and PROXY protocol."
   }
   assert {
-    condition     = length(hcloud_server.node) == 2 && hcloud_server.node[1].name == "lab-worker-1"
-    error_message = "Expected a server and a worker."
+    condition     = length(hcloud_server.node) == 3 && alltrue([for n in hcloud_server.node : n.server_type == "cx23"])
+    error_message = "Expected three CX23 nodes."
   }
 }
 
-run "extra_worker" {
+run "private_workers" {
   command = plan
   variables { node_count = 3 }
   assert {
@@ -34,4 +34,10 @@ run "reject_public_access" {
   command = plan
   variables { admin_cidr = "0.0.0.0/0" }
   expect_failures = [var.admin_cidr]
+}
+
+run "reject_two_nodes" {
+  command = plan
+  variables { node_count = 2 }
+  expect_failures = [var.node_count]
 }
