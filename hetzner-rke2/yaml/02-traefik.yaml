@@ -21,7 +21,4 @@ extraObjects:
       ipAllowList:
         sourceRange:
           - "ADMIN_CIDR"
-          - "10.20.1.10/32"
-          - "10.20.1.11/32"
-          - "10.20.1.12/32"
           - "10.42.0.0/16"

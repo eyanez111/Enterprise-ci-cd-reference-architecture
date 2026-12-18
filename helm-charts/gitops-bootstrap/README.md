@@ -4,6 +4,8 @@ Creates one Argo CD AppProject and ApplicationSet per enabled environment. Appli
 
 ## Install prerequisites
 
+Using the [Hetzner RKE2 lab](../../hetzner-rke2/)? Terraform already installs Argo CD and Traefik. Skip the Argo CD version check and installation below. Install Argo Rollouts separately if you need progressive delivery.
+
 Use a demo Kubernetes cluster and check the current context. Install official Argo CD and Argo Rollouts charts. Select and pin chart versions compatible with the cluster before a reproducible deployment.
 
 ```bash

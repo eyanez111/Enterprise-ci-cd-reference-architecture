@@ -1,10 +1,10 @@
-# A low-cost RKE2 and Rancher lab on Hetzner Cloud
+# Linux lab · RKE2, Rancher and Argo CD on Hetzner
 
-Build a small Kubernetes cluster, sign in to Rancher and see which node runs the management UI. Then use the same cluster to learn GitOps with this repository’s Helm charts. **This is a disposable educational lab.** Creating the servers costs money.
+One Terraform apply builds a small Kubernetes environment for learning cluster management and GitOps. You get one control plane with embedded etcd, two workers and a public LB11. Open both dashboards from your Linux laptop over HTTPS. **This lab incurs charges until you destroy it.**
 
-[Choose a size](#1-choose-a-size) · [Create a token](#2-create-a-project-token) · [Provision](#3-provision-the-nodes) · [Install](#4-install-rke2-and-rancher) · [Sign in](#5-sign-in-to-rancher) · [Clean up](#7-delete-the-lab)
+[Install Terraform](#2-prepare-your-linux-laptop) · [Deploy](#5-create-the-cluster) · [Sign in](#6-open-both-dashboards) · [Scale](#7-change-node-sizes-or-add-workers) · [Clean up](#8-delete-the-lab)
 
-## What you build
+## Default architecture
 
 ```mermaid
 flowchart TD
@@ -18,12 +18,13 @@ flowchart TD
     W1 --> R["Rancher Service"]
     W2 --> R
     R --> P["One Rancher pod on either worker"]
+    W1 --> A["Argo CD Service"]
+    W2 --> A
+    A --> D["Argo CD server and GitOps controllers"]
   end
   LB -->|Private TCP 443| W1
   LB -->|Private TCP 443| W2
 ```
-
-Terraform creates the VMs, SSH key registration, firewall, private network and [LB11 load balancer](./load-balancer.tf). [bootstrap.sh](./bootstrap.sh) uses SSH to install RKE2, then Helm to install Traefik, cert-manager and Rancher. This keeps the RKE2 join token out of Terraform state and avoids paying for a dedicated Rancher VM, or managed control plane.
 
 The first node combines the master (control plane) and embedded etcd. A scheduling taint reserves it for system work. LB11 uses round robin across the two worker listeners and passes TLS through to Traefik. TCP checks test the listener only. If a worker fails, Rancher may need time to reschedule. The only control plane and single Rancher replica remain points of failure. **Use this for education only.**
 
@@ -42,7 +43,28 @@ In [Hetzner Console](https://console.hetzner.cloud/), preview **Create Server �
 
 Estimate a short session by multiplying **hours × [3 × (hourly VM price + hourly primary IPv4 price) + hourly LB11 price]**. Check [current pricing](https://www.hetzner.com/cloud/) for monthly caps, taxes, transfer allowances and regional differences. Powering off a VM still incurs charges.
 
-## 2. Create a project token
+## 2. Prepare your Linux laptop
+
+Use Bash. On Ubuntu or Debian, install the tools below. If `terraform version` already reports Terraform 1.7 or newer in the 1.x series, skip the second block.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg git openssh-client jq nano
+```
+
+Install Terraform from the [HashiCorp package repository](https://developer.hashicorp.com/terraform/install). For other Linux distributions, follow the distribution-specific instructions on that page.
+
+```bash
+curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor --yes -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+sudo chmod 644 /usr/share/keyrings/hashicorp-archive-keyring.gpg
+. /etc/os-release
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+sudo apt-get update
+sudo apt-get install -y terraform
+terraform version
+```
+
+## 3. Create a project token
 
 1. Sign in to [Hetzner Console](https://console.hetzner.cloud/) and create a dedicated project named **rke2-lab**.
 2. Open that project and select **Security → API Tokens → Generate API Token**.
@@ -58,91 +80,127 @@ export HCLOUD_TOKEN
 
 Use the same project token for cleanup. Repeat the prompt if you open a new shell.
 
-## 3. Provision the nodes
+## 4. Configure the lab
 
-Use Linux, macOS with Bash 4+ or WSL. Install Terraform 1.7+, OpenSSH, Git and jq. Run these commands from the repository root in the same shell.
+Clone once, then work from the lab directory. Use a fresh checkout for a new lab. Keep the original directory and Terraform state for an existing deployment.
 
 ```bash
-cd hetzner-rke2
-# Only generate a key if you need one. Never overwrite an existing key.
-test -f ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
-cp terraform.tfvars.example terraform.tfvars
+git clone https://github.com/eyanez111/Enterprise-ci-cd-reference-architecture.git
+cd Enterprise-ci-cd-reference-architecture/hetzner-rke2
+test -f ~/.ssh/id_ed25519 || ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/id_ed25519
+cp -n terraform.tfvars.example terraform.tfvars
+curl -4fsS https://api.ipify.org && echo
+nano terraform.tfvars
 ```
 
-Edit `terraform.tfvars`. Replace the example address with your current **public IPv4 followed by /32**. Use your VPN exit address if connected. Keep `node_count = 3`. For a different key, set `ssh_public_key` to its public file and load the matching private key into your SSH agent. All nodes use Ubuntu 24.04 in the same location.
+Replace the sample address with the IPv4 printed above followed by `/32`. Use the same network or VPN for installation and browser access. For a custom key, change both the ssh-add path and the public key path. Only the public key is uploaded. The bootstrap accepts new SSH host keys on first use and rejects changed keys. Use a dedicated project and trusted network.
+
+```hcl
+admin_cidr     = "203.0.113.10/32" # Replace this example
+ssh_public_key = "~/.ssh/id_ed25519.pub"
+location       = "fsn1"
+node_count     = 3
+server_type    = "cx23"
+worker_type    = "cx23"
+```
+
+## 5. Create the cluster
 
 ```bash
 terraform init
 terraform fmt -check -recursive
 terraform validate
-terraform test     # mock provider, no cloud resources
+terraform test
 terraform plan -out=lab.tfplan
-# Review names, sizes, location and firewall before spending money.
+# Review the sizes, location, address and cost before applying.
 terraform apply lab.tfplan
-terraform output addresses
 ```
 
-Expect twelve resources on a fresh deployment. The output lists the server first, then workers. The firewall allows inbound TCP 22 only from your address. LB11 accepts public TCP 443. All targets use private IPs. On the nodes, direct HTTPS, the Kubernetes API and registration ports have no public ingress rule. Keep the private network dedicated to this lab. Hetzner Cloud firewalls do not filter traffic within it.
+The tests use a mock provider. Applying the saved plan creates billable resources immediately. Keep the terminal open while the nodes start and images download.
 
-## 4. Install RKE2 and Rancher
+[main.tf](main.tf) creates the servers, network, firewall and SSH key registration. [load-balancer.tf](load-balancer.tf) sends TCP 443 to private worker addresses. [cluster.tf](cluster.tf) runs [bootstrap.sh](bootstrap.sh) from your laptop via SSH. The join token moves between machines through SSH and stays out of Terraform state.
 
-Wait for SSH to become available. Verify each new host key against its fingerprint in the Hetzner web console using `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on that VM.
-
-```bash
-bash bootstrap.sh
-```
-
-The load balancer is provisioned first by Terraform. Its targets stay unhealthy until Traefik starts. The script uses the following files in order. Do not apply the directory with kubectl because steps 2–4 are Helm values.
-
-| Order | Configuration | What happens |
+| Order | File | Purpose |
 | --- | --- | --- |
-| 1 | [Canal](yaml/01-canal.yaml) | Insert the private interface name and stage the RKE2 HelmChartConfig before starting the server. Wait for all nodes to be Ready. |
-| 2 | [Traefik](yaml/02-traefik.yaml) | Inject the admin CIDR, enable PROXY protocol and bind worker port 443 for LB11. ClusterIP keeps Kubernetes from requesting a second balancer. |
-| 3 | [cert-manager](yaml/03-cert-manager.yaml) | Install certificate CRDs and controllers. |
-| 4 | [Rancher](yaml/04-rancher.yaml) | Create the single replica and TLS ingress using the load balancer hostname. |
+| 1 | [Canal](yaml/01-canal.yaml) | Configure private networking, start RKE2 and wait for Ready nodes |
+| 2 | [Traefik](yaml/02-traefik.yaml) | Listen on worker port 443 and restrict dashboard access |
+| 3 | [cert-manager](yaml/03-cert-manager.yaml) | Install certificate controllers and CRDs |
+| 4 | [Rancher](yaml/04-rancher.yaml) | Run one management replica in cattle-system |
+| 5 | [Argo CD](yaml/05-argocd.yaml) | Install the GitOps controllers, UI and lab TLS issuer in argocd |
 
-Each Helm command waits for readiness before the next release starts. The script waits for cloud-init, starts the server at `10.20.1.10`, securely pipes its join token to workers over SSH and waits for all nodes to become Ready. Canal uses the private interface. The lab assumes the same private interface name across VMs. Traefik uses worker port 443 and cert-manager issues the lab certificate. Image downloads can take several minutes.
+Terraform tracks the bootstrap inputs. Helm installs each release in sequence on the server. Individual releases are managed by Helm. Terraform cannot detect manual changes inside Kubernetes. To rerun a successful bootstrap, use `terraform apply -replace=terraform_data.cluster`. If setup fails, the servers still cost money. Fix the error and run `terraform apply` again or destroy the lab.
 
-The script pins RKE2 v1.36.7+rke2r1, Helm 3.19.0, Traefik 43.3.0, cert-manager v1.21.3 and Rancher 2.16.0. Before changing versions, check the [Rancher support matrix](https://www.suse.com/suse-rancher/support-matrix/all-supported-versions/) and [RKE2 requirements](https://docs.rke2.io/install/requirements).
+## 6. Open both dashboards
 
-## 5. Sign in to Rancher
-
-Check **Load Balancers → lab-ingress → Targets** in Hetzner Console. Both workers should be healthy. On your local computer, run the following command and copy its output into the hosts file with administrator privileges. Use `/etc/hosts` on Linux or macOS and `C:\Windows\System32\drivers\etc\hosts` on Windows. Remove any older entry for this hostname.
-
-```bash
-echo "$(terraform output -raw ingress_ip) rancher.10.20.1.5.sslip.io"
-```
-
-Your browser connects directly to the public LB11 address on 443. Inside Kubernetes the same name resolves through sslip.io to the private LB11 address. SSH is only for provisioning and administration.
-
-**Access control** — LB11 sends the client address using PROXY protocol. Traefik trusts only the private LB11 address and limits all HTTPS routes to your configured IPv4, the three nodes and the pod network. The node firewall alone cannot protect the public listener. Verify that another public network receives HTTP 403 before using the lab. If your IP changes, update `admin_cidr`, apply Terraform and rerun bootstrap to refresh Traefik.
-
-Retrieve the fingerprint and initial password over SSH.
+Check **Hetzner Console → Load Balancers → lab-ingress → Targets** for two healthy workers. Run the following on your laptop. Add the printed line to `/etc/hosts`, replacing older entries for these names.
 
 ```bash
+terraform output -raw hosts_entry && echo
+sudo nano /etc/hosts
 SERVER=$(terraform output -json addresses | jq -r '.[0]')
 ssh root@"$SERVER"
-# Run the following commands on lab-server
+```
+
+Your browser uses the public LB11 address. Inside the cluster, sslip.io resolves the same hostnames to the private LB11 address. Traefik trusts PROXY protocol from 10.20.1.5 only and permits your IPv4, node private IPs and the pod network. The node firewall permits SSH from your IPv4. Check that a different public IP receives HTTP 403 using the same hosts entry.
+
+On **lab-server**, check readiness and read the certificate fingerprints and temporary login passwords. Keep this output private.
+
+```bash
 export PATH=/var/lib/rancher/rke2/bin:$PATH
 export KUBECONFIG=/etc/rancher/rke2/rke2.yaml
 kubectl get nodes -o wide
-kubectl -n cattle-system get pods -l app=rancher -o wide
-kubectl -n cattle-system get secret tls-rancher-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256
+helm list -A
+kubectl get ingress,certificate -A
+for pair in cattle-system/tls-rancher-ingress argocd/argocd-server-tls; do
+  echo "$pair"
+  kubectl -n "${pair%/*}" get secret "${pair#*/}" -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256
+done
+echo "Rancher"
 kubectl -n cattle-system get secret bootstrap-secret -o jsonpath='{.data.bootstrapPassword}' | base64 -d
+echo
+echo "Argo CD"
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
 echo
 ```
 
-Expect three Ready nodes with private internal IPs and one running Rancher server pod. Open [Rancher](https://rancher.10.20.1.5.sslip.io/). The lab CA is private. Compare the browser certificate’s SHA-256 fingerprint to the SSH output before accepting a site-specific exception. Enter the bootstrap password, set a unique admin password and set the canonical server URL to `https://rancher.10.20.1.5.sslip.io` so cluster agents can reach it. Open **local → Cluster Explorer → Workloads → Pods** and find Rancher in `cattle-system`. Compare its node to the command output.
+Both dashboards use lab certificates. Verify the browser fingerprint against the corresponding SSH output before accepting any site-specific exception.
 
-## 6. Try GitOps
+1. Open [Rancher](https://rancher.10.20.1.5.sslip.io), enter the bootstrap password, set a unique password and confirm the HTTPS server URL. Open the local cluster and check all nodes are Ready.
+2. Open [Argo CD](https://argocd.10.20.1.5.sslip.io), log in as `admin` and change the password under **User Info**. After verifying the new login, delete the temporary secret with `kubectl -n argocd delete secret argocd-initial-admin-secret`.
+3. An empty Applications screen is expected. To deploy workloads later, follow the [GitOps bootstrap guide](../helm-charts/gitops-bootstrap/). Skip its Argo CD and Traefik installs. Argo Rollouts is a separate optional controller.
+4. Run `exit` to return to your laptop.
 
-Use the [GitOps bootstrap guide](../helm-charts/gitops-bootstrap/) for the separate Argo CD and Argo Rollouts Helm releases. Argo CD includes controllers, services, CRDs and permissions. A single Pod manifest would leave those dependencies out. Keep its installation separate from Terraform. The existing chart creates AppProjects and ApplicationSets from [environment files](../gitops/environments/).
+## 7. Change node sizes or add workers
 
-Run Helm and kubectl on the server with the environment above and a checkout of this repository for local chart paths. Start with production disabled. Traefik is already installed, so skip the second ingress installation. Check `kubectl top nodes` before installing optional components. Exit SSH to return to your Terraform directory.
+Edit only `terraform.tfvars`. The count includes one server. This lab accepts 3–10 total nodes. Each additional node joins as a worker and becomes a private LB11 target. Adding workers does not replicate etcd.
 
-## 7. Delete the lab
+| Goal | Change |
+| --- | --- |
+| Add one worker to the default cluster | Set `node_count = 4` and leave both types unchanged |
+| Give the server more memory | Set `server_type = "cx33"` |
+| Increase every worker size | Set `worker_type = "cx33"` |
 
-From your local `hetzner-rke2` directory, save anything you need first. Destroying the VMs deletes the cluster and its local data.
+For example, to start a fresh lab with one larger server and three small workers, change these three lines.
+
+```hcl
+node_count  = 4
+server_type = "cx33"
+worker_type = "cx23"
+```
+
+```bash
+terraform plan -out=resize.tfplan
+# For a worker addition, expect a new VM, a new target and bootstrap replacement.
+terraform apply resize.tfplan
+```
+
+Check the Ready count and LB11 targets again. Resizing may stop or replace machines. Back up data first. If a plan replaces the only server, stop and plan a fresh deployment. For this disposable lab, rebuild when shrinking or replacing nodes because Terraform does not drain workloads or remove stale Kubernetes node records. Use available x86 types and check project quotas before scaling.
+
+## 8. Delete the lab
+
+From the same laptop directory with the project token exported, save any data you need, then run the following.
 
 ```bash
 terraform plan -destroy
@@ -151,17 +209,13 @@ terraform state list
 unset HCLOUD_TOKEN
 ```
 
-Confirm the state list is empty. Check the Hetzner project for remaining servers, load balancers and primary IPs, remove the hosts entry and revoke the project token under **Security → API Tokens**. Protect local state and saved plans until cleanup completes.
+Confirm the state list is empty. Check Hetzner for remaining servers, primary IPs and load balancers. Remove the hosts entry and revoke the token. Keep state and saved plans private.
 
 ## Troubleshooting
 
 | Symptom | First check |
 | --- | --- |
-| SSH times out | Check the current public IPv4, update `admin_cidr` and reapply. Retry after first boot. |
-| Worker never joins | On the worker, inspect `journalctl -u rke2-agent -n 80` and `ip -br addr`. Check the private interface matches the server’s Canal configuration. |
-| Rancher stays Pending | On the server, run `kubectl get events -A --sort-by=.lastTimestamp` and check worker memory. |
-| Browser cannot connect | Check the public LB11 hosts entry, admin CIDR and both target health checks and run `kubectl -n traefik get pods -o wide` on the server. |
-| Rancher agents cannot connect | Check whether cluster DNS filters private sslip.io answers. The hostname must resolve to 10.20.1.5 inside the cluster. |
-| Interrupted installation | Fix the reported problem and rerun `bash bootstrap.sh`. Active RKE2 services are skipped and Helm reconciles the releases. |
-
-Start with a fresh lab. Moving from the earlier private setup changes the listener and requires matching Traefik settings. Terraform does not drain nodes or remove Kubernetes node records. For a different topology, destroy and recreate this disposable lab.
+| SSH fails | Check `ssh-add -l` and your current IPv4. Verify changed SSH fingerprints in the Hetzner console before updating known hosts. |
+| Dashboard returns 403 | Update `admin_cidr` to your current public IPv4 /32 and run `terraform apply` to refresh both the firewall and Traefik. |
+| Pods stay Pending or restart | On the server with the environment from step 6, run `kubectl top nodes` and `kubectl get events -A --sort-by=.lastTimestamp`. Increase memory if needed. |
+| Agent cannot reach Rancher | Verify cluster DNS allows private sslip.io answers and both LB11 targets are healthy. |

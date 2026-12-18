@@ -1,0 +1,26 @@
+# Traefik handles HTTPS. The ClusterIP backend accepts HTTP inside this lab.
+global:
+  domain: argocd.10.20.1.5.sslip.io
+configs:
+  params:
+    server.insecure: "true"
+dex:
+  enabled: false
+notifications:
+  enabled: false
+server:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hostname: argocd.10.20.1.5.sslip.io
+    tls: true
+    annotations:
+      cert-manager.io/issuer: lab-selfsigned
+extraObjects:
+  - apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: lab-selfsigned
+      namespace: argocd
+    spec:
+      selfSigned: {}

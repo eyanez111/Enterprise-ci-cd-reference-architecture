@@ -49,6 +49,6 @@ resource "hcloud_server" "node" {
 }
 
 output "addresses" {
-  description = "Public IPv4 addresses in server, worker 1, optional worker 2 order."
+  description = "Public IPv4 addresses in server-first order followed by the workers."
   value       = hcloud_server.node[*].ipv4_address
 }

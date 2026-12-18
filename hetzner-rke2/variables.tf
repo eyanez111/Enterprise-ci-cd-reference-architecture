@@ -16,8 +16,8 @@ variable "node_count" {
   type    = number
   default = 3
   validation {
-    condition     = var.node_count == 3
-    error_message = "This lab requires exactly 3 nodes."
+    condition     = var.node_count >= 3 && var.node_count <= 10 && floor(var.node_count) == var.node_count
+    error_message = "Choose a whole number from 3 to 10 including the server."
   }
 }
 

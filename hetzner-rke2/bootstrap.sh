@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-mapfile -t ips < <(terraform output -json addresses | jq -r '.[]')
-[[ ${#ips[@]} == 3 ]] || { echo "Run terraform apply first." >&2; exit 1; }
+read -ra ips <<< "${LAB_NODES:?Run terraform apply}"
+admin=${LAB_ADMIN:?Missing admin CIDR}
 remote() {
-  ssh -o ConnectTimeout=10 "root@${ips[$1]}" "${@:2}"
+  ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=10 "root@${ips[$1]}" "${@:2}"
 }
 
 for i in "${!ips[@]}"; do
+  for ((attempt=0; attempt<60; attempt++)); do
+    if remote "$i" true 2>/dev/null; then break; fi
+    sleep 5
+  done
   remote "$i" 'cloud-init status --wait && install -d -m 700 /etc/rancher/rke2'
 done
 
@@ -52,7 +56,6 @@ fi
 NODE
 done
 
-admin=$(terraform output -raw admin_cidr)
 remote 0 bash -s -- "${#ips[@]}" "$admin" <<'SERVER'
 set -euo pipefail
 export PATH=/var/lib/rancher/rke2/bin:$PATH KUBECONFIG=/etc/rancher/rke2/rke2.yaml
@@ -72,12 +75,18 @@ deploy() {
   helm upgrade --install "$@" --create-namespace --wait --timeout 15m
 }
 sed "s|ADMIN_CIDR|$2|" yaml/02-traefik.yaml > /root/traefik-values.yaml
+for ((i=0; i<$1; i++)); do
+  echo "          - 10.20.1.$((10+i))/32" >> /root/traefik-values.yaml
+done
 deploy traefik traefik --repo https://traefik.github.io/charts --version 43.3.0 -n traefik \
   -f /root/traefik-values.yaml
 deploy cert-manager cert-manager --repo https://charts.jetstack.io --version v1.21.3 \
   -n cert-manager -f yaml/03-cert-manager.yaml
 deploy rancher rancher --repo https://releases.rancher.com/server-charts/stable --version 2.16.0 \
   -n cattle-system -f yaml/04-rancher.yaml
+deploy argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.12 -n argocd -f yaml/05-argocd.yaml
+kubectl -n argocd wait --for=create certificate/argocd-server-tls --timeout=180s
+kubectl -n argocd wait --for=condition=Ready certificate/argocd-server-tls --timeout=300s
 kubectl -n cattle-system get pods -o wide
+kubectl -n argocd get pods -o wide
 SERVER
-echo "Local hosts entry: $(terraform output -raw ingress_ip) rancher.10.20.1.5.sslip.io"

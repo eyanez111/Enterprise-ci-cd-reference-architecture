@@ -41,3 +41,16 @@ run "reject_two_nodes" {
   variables { node_count = 2 }
   expect_failures = [var.node_count]
 }
+
+run "larger_lab" {
+  command = plan
+  variables {
+    node_count  = 5
+    server_type = "cx33"
+    worker_type = "cx43"
+  }
+  assert {
+    condition     = length(hcloud_server.node) == 5 && length(hcloud_load_balancer_target.worker) == 4 && hcloud_server.node[0].server_type == "cx33" && hcloud_server.node[4].server_type == "cx43"
+    error_message = "Expected one larger control plane and four worker targets."
+  }
+}
